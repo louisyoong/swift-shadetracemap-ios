@@ -92,3 +92,26 @@ func uvIndexCategory(_ uv: Double) -> (label: String, color: UInt32) {
     if uv < 11 { return ("Very High", 0xFFF4511E) }
     return ("Extreme", 0xFF9C27B0)
 }
+
+/// The temperature unit chosen in Settings. Open-Meteo always returns
+/// Celsius; this only changes how temperatures are shown.
+enum TemperatureUnit: String, CaseIterable {
+    case system, celsius, fahrenheit
+
+    static let storageKey = "temperature_unit"
+
+    /// "System" follows the region: Fahrenheit where the region uses US units.
+    var showsFahrenheit: Bool {
+        switch self {
+        case .celsius: false
+        case .fahrenheit: true
+        case .system: Locale.current.measurementSystem == .us
+        }
+    }
+
+    /// A Celsius reading in this unit, rounded, with a degree sign ("31°").
+    func format(_ celsius: Double) -> String {
+        let value = showsFahrenheit ? celsius * 9 / 5 + 32 : celsius
+        return "\(Int(value.rounded()))°"
+    }
+}

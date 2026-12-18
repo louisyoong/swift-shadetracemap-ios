@@ -10,6 +10,7 @@ struct SettingsScreen: View {
     @Environment(AppLanguage.self) private var language
     @Environment(SavedPlaces.self) private var saved
     @Environment(GoldenHourReminders.self) private var reminders
+    @AppStorage(TemperatureUnit.storageKey) private var temperatureUnit = TemperatureUnit.system
     @Binding var themeMode: ThemeMode
     /// Bottom safe area outside and inside the NavigationStack. The stack
     /// drops the extra inset RootView adds for the floating tab bar, so
@@ -64,6 +65,11 @@ struct SettingsScreen: View {
 
                         SectionLabel("LANGUAGE", color: label).padding(.leading, 4).padding(.bottom, 8).padding(.top, 28)
                         languagePicker(isDark)
+                            .glass(radius: kCardRadius, tint: panelTint, opacity: 0.55)
+
+                        SectionLabel("UNITS", color: label).padding(.leading, 4).padding(.bottom, 8).padding(.top, 28)
+                        temperaturePicker(isDark)
+                            .padding(.vertical, 4)
                             .glass(radius: kCardRadius, tint: panelTint, opacity: 0.55)
 
                         SectionLabel("GOLDEN HOUR REMINDERS", color: label).padding(.leading, 4).padding(.bottom, 8).padding(.top, 28)
@@ -158,6 +164,22 @@ struct SettingsScreen: View {
         }
         .buttonStyle(.plain)
         .padding(.vertical, 4)
+    }
+
+    /// System (follows the region), °C or °F, for the Weather tab.
+    private func temperaturePicker(_ isDark: Bool) -> some View {
+        func name(_ unit: TemperatureUnit) -> Text {
+            switch unit {
+            case .system: Text("System")
+            case .celsius: Text(verbatim: "°C")
+            case .fahrenheit: Text(verbatim: "°F")
+            }
+        }
+        return menuRow("thermometer.medium", "Temperature", isDark, value: name(temperatureUnit)) {
+            ForEach(TemperatureUnit.allCases, id: \.self) { unit in
+                checkButton(temperatureUnit == unit, name(unit)) { temperatureUnit = unit }
+            }
+        }
     }
 
     private func remindersCard(_ isDark: Bool, divider: some View) -> some View {

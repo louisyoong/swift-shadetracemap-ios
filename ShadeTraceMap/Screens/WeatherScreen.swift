@@ -5,6 +5,7 @@ import SwiftUI
 struct WeatherScreen: View {
     @Environment(\.windowSize) private var windowSize
     @Environment(\.colorScheme) private var scheme
+    @AppStorage(TemperatureUnit.storageKey) private var unit = TemperatureUnit.system
 
     private enum LoadState { case loading, failed, loaded(WeatherData) }
 
@@ -59,7 +60,7 @@ struct WeatherScreen: View {
         case .loaded(let w):
             let hero = VStack(spacing: 0) {
                 LocationChip(label: locationLabel, textColor: tc, isDark: isDark)
-                Text("\(Int(w.temperature.rounded()))°")
+                Text(verbatim: unit.format(w.temperature))
                     .font(.system(size: isCompactHeight(windowSize) ? 76 : 100, weight: .bold))
                     .tracking(-2)
                     .foregroundStyle(tc)
@@ -67,7 +68,7 @@ struct WeatherScreen: View {
                 Text(weatherCodeDescription(w.weatherCode))
                     .font(.system(size: 17, weight: .medium)).foregroundStyle(tc)
                     .padding(.top, 6)
-                Text("Feels like \(Int(w.feelsLike.rounded()))°  •  H:\(Int(w.temperatureMax.rounded()))° L:\(Int(w.temperatureMin.rounded()))°")
+                Text("Feels like \(unit.format(w.feelsLike))  •  H:\(unit.format(w.temperatureMax)) L:\(unit.format(w.temperatureMin))")
                     .font(.system(size: 13, weight: .semibold)).foregroundStyle(tm)
                     .padding(.top, 8)
             }
@@ -105,10 +106,10 @@ struct WeatherScreen: View {
             }
             Rectangle().fill(tm.opacity(0.18)).frame(height: 1)
             HStack(spacing: 0) {
-                StatTile(icon: "thermometer.medium", label: "FEELS LIKE", value: "\(Int(w.feelsLike.rounded()))°",
+                StatTile(icon: "thermometer.medium", label: "FEELS LIKE", value: unit.format(w.feelsLike),
                          textColor: tc, textMuted: tm, accent: 0xFFFF7043)
                 StatTile(icon: "arrow.up", label: "HIGH / LOW",
-                         value: "\(Int(w.temperatureMax.rounded()))° / \(Int(w.temperatureMin.rounded()))°",
+                         value: "\(unit.format(w.temperatureMax)) / \(unit.format(w.temperatureMin))",
                          textColor: tc, textMuted: tm, accent: 0xFF64B5F6)
                 StatTile(icon: "drop", label: "HUMIDITY", value: "\(w.humidity)%", textColor: tc, textMuted: tm, accent: 0xFF29B6F6)
                 StatTile(icon: "wind", label: "WIND", value: "\(Int(w.windSpeed.rounded())) km/h", textColor: tc, textMuted: tm, accent: 0xFF4DB6AC)

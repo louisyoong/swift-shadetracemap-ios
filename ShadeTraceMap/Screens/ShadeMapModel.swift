@@ -355,7 +355,7 @@ final class ShadeMapModel {
         }
     }
 
-    private func showToast(_ message: String) {
+    func showToast(_ message: String) {
         withAnimation { toast = message }
         Task {
             try? await Task.sleep(for: .seconds(4))
