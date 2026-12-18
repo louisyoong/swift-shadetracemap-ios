@@ -10,7 +10,7 @@ struct SettingsScreen: View {
     @Environment(AppLanguage.self) private var language
     @Environment(SavedPlaces.self) private var saved
     @Environment(GoldenHourReminders.self) private var reminders
-    @AppStorage(TemperatureUnit.storageKey) private var temperatureUnit = TemperatureUnit.system
+    @AppStorage(TemperatureUnit.storageKey) private var temperatureUnit = TemperatureUnit.defaultUnit
     @Binding var themeMode: ThemeMode
     /// Bottom safe area outside and inside the NavigationStack. The stack
     /// drops the extra inset RootView adds for the floating tab bar, so
