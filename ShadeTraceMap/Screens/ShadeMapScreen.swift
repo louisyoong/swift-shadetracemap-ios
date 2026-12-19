@@ -46,6 +46,7 @@ struct ShadeMapScreen: View {
     @Environment(\.windowSize) private var windowSize
     @Environment(\.colorScheme) private var scheme
     @State private var model = ShadeMapModel()
+    @State private var snow = SnowSetting()
 
     /// Unfolded iPhone Duo: a map workspace with a docked side panel. Needs
     /// room for the panel plus a useful amount of map beside it.
@@ -59,6 +60,11 @@ struct ShadeMapScreen: View {
             model.ambientColor.opacity(model.ambientOpacity)
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
+
+            // Christmas snow over the map, under the panels. Never takes touches.
+            if snow.isOn {
+                Snowfall().ignoresSafeArea().allowsHitTesting(false).transition(.opacity)
+            }
 
             // Everything below sits inside the safe area, which on iPhone Duo
             // already includes the system's vertical bar column - no manual
@@ -87,6 +93,13 @@ struct ShadeMapScreen: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        .animation(.easeInOut(duration: 0.6), value: snow.isOn)
+        .onAppear {
+            // Tells the user once per season how to turn the snow off.
+            if snow.isOn && snow.takeHint() {
+                model.showToast(String(localized: "Tap ❄︎ to turn off the snow", bundle: AppLanguage.bundle))
+            }
+        }
         .onChange(of: workspace, initial: true) { _, isWorkspace in
             // The workspace panel has room to keep the sun readout open.
             if isWorkspace { model.showInfo = true }
@@ -94,7 +107,8 @@ struct ShadeMapScreen: View {
     }
 
     private var searchField: some View {
-        LocationSearchField(controller: model.search, onSelect: model.select)
+        LocationSearchField(controller: model.search, onSelect: model.select,
+                            current: Place(displayName: model.locationLabel, lat: model.coord.latitude, lon: model.coord.longitude))
     }
 
     private var legend: some View {
@@ -176,7 +190,7 @@ struct ShadeMapScreen: View {
     }
 
     private var cornerControls: some View {
-        CornerControls(model: model, collapsible: fold.hasHinge)
+        CornerControls(model: model, snow: snow, collapsible: fold.hasHinge)
     }
 }
 
@@ -244,6 +258,7 @@ private struct Legend: View {
 private struct CornerControls: View {
     @Environment(\.colorScheme) private var scheme
     let model: ShadeMapModel
+    let snow: SnowSetting
     var collapsible = false
     @State private var expanded = true
 
@@ -314,6 +329,14 @@ private struct CornerControls: View {
                 Image(systemName: "globe.asia.australia.fill")
                     .font(.system(size: 16)).foregroundStyle(model.satellite ? gold : icon)
             }
+            if snow.inSeason {
+                divider
+                cornerButton(action: { snow.toggle() }) {
+                    Image(systemName: "snowflake")
+                        .font(.system(size: 16)).foregroundStyle(snow.isOn ? gold : icon)
+                }
+                .accessibilityLabel(Text(snow.isOn ? "Turn off snow" : "Turn on snow"))
+            }
             divider
             cornerButton(action: { model.goToCurrentLocation() }) {
                 if model.locating {
@@ -353,13 +376,10 @@ private struct BottomBar: View {
 
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(formatBigTime(model.minutes))
-                        .font(.system(size: 19, weight: .bold)).tracking(0.3)
-                        .foregroundStyle(onPanel)
-                        .monospacedDigit()
-                    Text(model.dateStr).font(.system(size: 12)).foregroundStyle(muted)
-                }
+                Text(formatBigTime(model.minutes))
+                    .font(.system(size: 19, weight: .bold)).tracking(0.3)
+                    .foregroundStyle(onPanel)
+                    .monospacedDigit()
                 Spacer()
                 PlayButton(playing: model.playing, action: model.togglePlaying)
             }
@@ -388,5 +408,92 @@ private struct BottomBar: View {
         }
         .padding(EdgeInsets(top: 16, leading: 20, bottom: 14, trailing: 20))
         .glass(radius: kCardRadius, tint: isDark ? Color(hex: 0xFF15171C) : .white, opacity: isDark ? 0.6 : 0.75)
+    }
+}
+
+// MARK: - Christmas snow
+
+/// Whether the map's Christmas snow is showing. Snow only falls in season
+/// (1 Dec - 6 Jan). The user's on/off choice lasts for that season only, so
+/// next Christmas starts snowing again. Starts off with Reduce Motion on.
+@MainActor
+@Observable
+final class SnowSetting {
+    private static let seasonKey = "snow_season"
+    private static let onKey = "snow_on"
+    private static let hintKey = "snow_hint_season"
+
+    /// The year the current season started in, or nil outside the season.
+    let season: Int?
+    private(set) var isOn: Bool
+
+    var inSeason: Bool { season != nil }
+
+    init(now: Date = .now) {
+        let c = Calendar.current.dateComponents([.year, .month, .day], from: now)
+        let year = c.year ?? 0, month = c.month ?? 0, day = c.day ?? 0
+        season = month == 12 ? year : (month == 1 && day <= 6 ? year - 1 : nil)
+        let defaults = UserDefaults.standard
+        if let season {
+            isOn = defaults.integer(forKey: Self.seasonKey) == season
+                ? defaults.bool(forKey: Self.onKey)
+                : !UIAccessibility.isReduceMotionEnabled
+        } else {
+            isOn = false
+        }
+    }
+
+    func toggle() {
+        guard let season else { return }
+        isOn.toggle()
+        UserDefaults.standard.set(season, forKey: Self.seasonKey)
+        UserDefaults.standard.set(isOn, forKey: Self.onKey)
+    }
+
+    /// True the first time it's asked each season.
+    func takeHint() -> Bool {
+        guard let season, UserDefaults.standard.integer(forKey: Self.hintKey) != season else { return false }
+        UserDefaults.standard.set(season, forKey: Self.hintKey)
+        return true
+    }
+}
+
+/// Gently falling, swaying snowflakes. Each flake's position comes from the
+/// clock and its own fixed random values, so there's no per-frame state.
+private struct Snowfall: View {
+    private struct Flake {
+        let x: Double, phase: Double, speed: Double, size: Double, sway: Double, swaySpeed: Double, opacity: Double
+    }
+
+    private static let flakes: [Flake] = {
+        var rng = SystemRandomNumberGenerator()
+        return (0..<90).map { _ in
+            let depth = Double.random(in: 0...1, using: &rng)   // 0 = far, 1 = near
+            return Flake(x: .random(in: 0...1, using: &rng),
+                         phase: .random(in: 0...1, using: &rng),
+                         speed: 0.035 + depth * 0.06,             // screen heights per second
+                         size: 1.5 + depth * 3.5,
+                         sway: .random(in: 6...22, using: &rng),
+                         swaySpeed: .random(in: 0.3...0.9, using: &rng),
+                         opacity: 0.55 + depth * 0.4)
+        }
+    }()
+
+    var body: some View {
+        TimelineView(.animation) { timeline in
+            let t = timeline.date.timeIntervalSinceReferenceDate
+            Canvas { context, size in
+                // A soft shadow keeps white flakes visible over light map tiles.
+                context.addFilter(.shadow(color: .black.opacity(0.25), radius: 1.5))
+                let travel = size.height + 20
+                for f in Self.flakes {
+                    let progress = (f.phase + t * f.speed).truncatingRemainder(dividingBy: 1)
+                    let y = progress * travel - 10
+                    let x = f.x * size.width + sin(t * f.swaySpeed * 2 * .pi + f.phase * 10) * f.sway
+                    let rect = CGRect(x: x - f.size / 2, y: y - f.size / 2, width: f.size, height: f.size)
+                    context.fill(Path(ellipseIn: rect), with: .color(.white.opacity(f.opacity)))
+                }
+            }
+        }
     }
 }

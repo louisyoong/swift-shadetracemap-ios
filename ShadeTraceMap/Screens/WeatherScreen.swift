@@ -5,6 +5,7 @@ import SwiftUI
 struct WeatherScreen: View {
     @Environment(\.windowSize) private var windowSize
     @Environment(\.colorScheme) private var scheme
+    @AppStorage(TemperatureUnit.storageKey) private var unit = TemperatureUnit.defaultUnit
 
     private enum LoadState { case loading, failed, loaded(WeatherData) }
 
@@ -20,7 +21,9 @@ struct WeatherScreen: View {
         let isDark = scheme == .dark
         let temp: Double? = if case .loaded(let w) = state { w.temperature } else { nil }
 
-        TimelineView(.animation) { timeline in
+        // 30 fps is plenty for a slow 6-second sway, and halves the work of
+        // redrawing the backdrop and the glass card blurring it.
+        TimelineView(.animation(minimumInterval: 1 / 30)) { timeline in
             // The gradient itself rotates ±35° back and forth (Flutter's
             // GradientRotation), so the backdrop feels gently alive.
             let angle = (pingPong(timeline.date, period: 6) - 0.5) * 2 * 35
@@ -28,7 +31,8 @@ struct WeatherScreen: View {
         }
         .overlay {
             VStack(spacing: 0) {
-                LocationSearchField(controller: search, onSelect: select, hint: "Check weather for any place worldwide…")
+                LocationSearchField(controller: search, onSelect: select, hint: "Check weather for any place worldwide…",
+                                    current: Place(displayName: locationLabel, lat: lat, lon: lng))
                     .padding(EdgeInsets(top: 12, leading: 12, bottom: 4, trailing: 12))
                     .zIndex(1)
                 content(isDark)
@@ -38,7 +42,14 @@ struct WeatherScreen: View {
         .onAppear {
             guard !started else { return }
             started = true
-            reload()
+            // Show the last weather straight away; it refreshes below.
+            if let cache = WeatherCache.load() {
+                lat = cache.lat
+                lng = cache.lon
+                locationLabel = cache.label
+                search.selected(cache.label)
+                state = .loaded(cache.data)
+            }
             detectDeviceLocation()
         }
     }
@@ -52,13 +63,13 @@ struct WeatherScreen: View {
         case .failed:
             VStack(spacing: 12) {
                 Text("Could not load weather.").font(.system(size: 14)).foregroundStyle(tc)
-                Button("Retry", action: reload).buttonStyle(.borderedProminent)
+                Button("Retry") { reload() }.buttonStyle(.borderedProminent)
             }
             .padding(24)
         case .loaded(let w):
             let hero = VStack(spacing: 0) {
                 LocationChip(label: locationLabel, textColor: tc, isDark: isDark)
-                Text("\(Int(w.temperature.rounded()))°")
+                Text(verbatim: unit.format(w.temperature))
                     .font(.system(size: isCompactHeight(windowSize) ? 76 : 100, weight: .bold))
                     .tracking(-2)
                     .foregroundStyle(tc)
@@ -66,7 +77,7 @@ struct WeatherScreen: View {
                 Text(weatherCodeDescription(w.weatherCode))
                     .font(.system(size: 17, weight: .medium)).foregroundStyle(tc)
                     .padding(.top, 6)
-                Text("Feels like \(Int(w.feelsLike.rounded()))°  •  H:\(Int(w.temperatureMax.rounded()))° L:\(Int(w.temperatureMin.rounded()))°")
+                Text("Feels like \(unit.format(w.feelsLike))  •  H:\(unit.format(w.temperatureMax)) L:\(unit.format(w.temperatureMin))")
                     .font(.system(size: 13, weight: .semibold)).foregroundStyle(tm)
                     .padding(.top, 8)
             }
@@ -104,10 +115,10 @@ struct WeatherScreen: View {
             }
             Rectangle().fill(tm.opacity(0.18)).frame(height: 1)
             HStack(spacing: 0) {
-                StatTile(icon: "thermometer.medium", label: "FEELS LIKE", value: "\(Int(w.feelsLike.rounded()))°",
+                StatTile(icon: "thermometer.medium", label: "FEELS LIKE", value: unit.format(w.feelsLike),
                          textColor: tc, textMuted: tm, accent: 0xFFFF7043)
                 StatTile(icon: "arrow.up", label: "HIGH / LOW",
-                         value: "\(Int(w.temperatureMax.rounded()))° / \(Int(w.temperatureMin.rounded()))°",
+                         value: "\(unit.format(w.temperatureMax)) / \(unit.format(w.temperatureMin))",
                          textColor: tc, textMuted: tm, accent: 0xFF64B5F6)
                 StatTile(icon: "drop", label: "HUMIDITY", value: "\(w.humidity)%", textColor: tc, textMuted: tm, accent: 0xFF29B6F6)
                 StatTile(icon: "wind", label: "WIND", value: "\(Int(w.windSpeed.rounded())) km/h", textColor: tc, textMuted: tm, accent: 0xFF4DB6AC)
@@ -143,15 +154,34 @@ struct WeatherScreen: View {
         }
     }
 
-    private func reload() {
+    /// Fetches the weather for the current place. With `keepShowing`, any
+    /// weather on screen stays there while it loads, and stays if the
+    /// fetch fails, rather than falling back to a spinner or error.
+    private func reload(keepShowing: Bool = false) {
         loadGen += 1
         let gen = loadGen
-        state = .loading
+        let wasLoaded = if case .loaded = state { true } else { false }
+        let keep = keepShowing && wasLoaded
+        if !keep { state = .loading }
+        let (lat, lng) = (lat, lng)
         Task {
-            let result: LoadState
-            do { result = .loaded(try await fetchWeather(lat: lat, lon: lng)) } catch { result = .failed }
-            if gen == loadGen { state = result }
+            do {
+                let weather = try await fetchWeather(lat: lat, lon: lng)
+                guard gen == loadGen else { return }
+                state = .loaded(weather)
+                WeatherCache(lat: lat, lon: lng, label: locationLabel, fetchedAt: .now, data: weather).save()
+            } catch {
+                guard gen == loadGen, !keep else { return }
+                state = .failed
+            }
         }
+    }
+
+    /// Keeps the cached place name in step once a nicer label arrives.
+    private func saveLabel(_ label: String) {
+        guard var cache = WeatherCache.load(), cache.lat == lat, cache.lon == lng else { return }
+        cache.label = label
+        cache.save()
     }
 
     private func select(_ place: Place) {
@@ -162,17 +192,34 @@ struct WeatherScreen: View {
         reload()
     }
 
+    /// Loads the weather for where the device is, or, without a location,
+    /// refreshes whatever is showing (the cached place, or Kuala Lumpur).
+    /// Only one fetch per visit, instead of the default place first and the
+    /// device's place again straight after.
     private func detectDeviceLocation() {
         Task {
-            guard let loc = try? await DeviceLocation.shared.current() else { return }
-            lat = loc.coordinate.latitude
-            lng = loc.coordinate.longitude
+            guard let loc = try? await DeviceLocation.shared.current() else {
+                reload(keepShowing: true)
+                return
+            }
+            let here = (lat: loc.coordinate.latitude, lon: loc.coordinate.longitude)
+            // Within ~1 km of the cached place: same weather, so keep it on screen.
+            let near = abs(here.lat - lat) < 0.01 && abs(here.lon - lng) < 0.01
+            if case .loaded = state, near {
+                lat = here.lat
+                lng = here.lon
+                reload(keepShowing: true)
+                return
+            }
+            lat = here.lat
+            lng = here.lon
             locationLabel = String(localized: "My Location", bundle: AppLanguage.bundle)
             search.selected(String(localized: "My Location", bundle: AppLanguage.bundle))
             reload()
             if let label = await reverseGeocodeLabel(lat: lat, lon: lng) {
                 locationLabel = label
                 search.selected(label)
+                saveLabel(label)
             }
         }
     }
