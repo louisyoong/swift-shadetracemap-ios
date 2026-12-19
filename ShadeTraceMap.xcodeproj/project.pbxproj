@@ -89,7 +89,7 @@
 		710120E765628238E27FB3E3 /* AppStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStyle.swift; sourceTree = "<group>"; };
 		734FC1FF213291FF0865913D /* LocationSearchField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationSearchField.swift; sourceTree = "<group>"; };
 		7421A66E8707C4229A45642F /* SavedPlaces.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedPlaces.swift; sourceTree = "<group>"; };
-		7EC688ED0B7C05DB733C843B /* ShadeTraceMap.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = ShadeTraceMap.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		7EC688ED0B7C05DB733C843B /* ShadeTraceMap.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ShadeTraceMap.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		893EA88468E1EDEEDD8E3F7B /* ShadeTraceMap.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ShadeTraceMap.entitlements; sourceTree = "<group>"; };
 		93E1420D28D0C290A40D7008 /* GoldenHourReminders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoldenHourReminders.swift; sourceTree = "<group>"; };
 		9A81CF58A5FE80E343D7387F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -436,6 +436,8 @@
 				CODE_SIGN_ENTITLEMENTS = ShadeTraceMap/ShadeTraceMap.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				INFOPLIST_FILE = ShadeTraceMap/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = ShadeTraceMap;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.weather";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -596,6 +598,8 @@
 				CODE_SIGN_ENTITLEMENTS = ShadeTraceMap/ShadeTraceMap.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				INFOPLIST_FILE = ShadeTraceMap/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = ShadeTraceMap;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.weather";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
